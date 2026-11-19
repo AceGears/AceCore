@@ -83,6 +83,10 @@ class RgssDirectLaunchTest {
         val gems = File(helper, "rubygems").takeIf { it.exists() }?.readText()?.trim().orEmpty()
         report("rgss_rubygems", gems)
         assertTrue("RubyGems from a game's stdlib folder must load (rbconfig): '$gems'", gems.startsWith("ok 3.1.0 win=false "))
+        // A game's PC-only Discord extension can't load on Android; the game continues with Discord not connected.
+        val discord = File(helper, "discord").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+        report("rgss_discord", discord)
+        assertEquals("require 'discord' with the game's PC library must leave Discord not connected: '$discord'", "ok true false false nil false", discord)
         val rgss1 = File(helper, "rgss1").takeIf { it.exists() }?.readText()?.trim().orEmpty()
         report("rgss1_compat", rgss1)
         assertTrue("Ruby 1.8 'when x:' scripts must be adapted: '$rgss1'", rgss1.startsWith("r18=ok "))

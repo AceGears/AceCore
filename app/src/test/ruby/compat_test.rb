@@ -56,6 +56,24 @@ check "Essentials for mkxp-z 2.4.2: Graphics.delta in seconds", Graphics.delta, 
 check "Essentials for mkxp-z 2.4.2: Input.time? in seconds", Input.time?(2), 0.03
 check "Essentials for mkxp-z 2.4.2: System.delta in seconds", System.delta, $fake_us / 1_000_000.0
 check "zlib", Zlib::Inflate.inflate(Zlib::Deflate.deflate("x")), "x"
+# Discord Rich Presence: a missing `discord` is still an ordinary LoadError, without AceArcade's wrapper in its backtrace.
+missing = begin; require "discord"; "loaded"; rescue LoadError => e; e; end
+check "discord with no library still fails", missing.class, LoadError
+check "wrapper kept out of the backtrace", missing.backtrace.none? { |l| l.start_with?("#{COMPAT}:") && l.include?("`require'") }, true
+check "other failed requires unchanged", (begin; require "acecore_no_such_file"; 1; rescue LoadError => e; e.class; end), LoadError
+check "no Discord invented", Object.const_defined?(:Discord), false
+# The game's own library is there but is a PC binary that cannot be loaded (here: not a loadable library at all).
+GEMS_TMP = Dir.mktmpdir; File.binwrite(File.join(GEMS_TMP, "discord.so"), "MZ not a library for this machine")
+$LOAD_PATH.unshift(GEMS_TMP)
+check "unloadable discord library: require succeeds", require("discord"), true
+check "Discord is in the not-connected state", [Discord.connect(123), Discord.connect, Discord.connected?, Discord.update, Discord.disconnect,
+  Discord.update_activity({ details: "Overworld" }), Discord.clear_activity, Discord.add_event_callback(:on_activity_join, proc {}),
+  Discord.send_request_reply(1, Discord::ActivityJoinRequestReply::NO)], [false, false, false, nil, nil, false, false, false, false]
+check "Discord says it is not available", Discord::ACEARCADE_NOT_AVAILABLE, true
+check "Discord::User", Discord::User.new(1, "a", "0001", "x", false).username, "a"
+check "second require like a loaded feature", require("discord"), false
+check "methods the real extension lacks are not invented", (Discord.overlay rescue $!.class), NoMethodError
+$LOAD_PATH.delete(GEMS_TMP)
 # The engine's rbconfig folder goes last on the load path (a game's own files are found first), once.
 check "rbconfig folder last on the load path", $LOAD_PATH.last, RUBY_LIB_TMP
 check "display_width", Graphics.display_width, 3120
@@ -111,4 +129,8 @@ check "plain mount unchanged", $mounts.last, ["Data/c.fpk", nil, true]
 module Graphics; def self.display_width; 999; end; end
 load COMPAT; check "keeps native", Graphics.display_width, 999
 check "rbconfig folder added once", $LOAD_PATH.count(RUBY_LIB_TMP), 1
+# After a second load of the compat file the require wrapper still works (no self-recursion) and Discord stays handled.
+check "require after reload", (begin; require "acecore_no_such_file"; 1; rescue LoadError => e; e.class; end), LoadError
+check "require of a real feature after reload", [require("set"), defined?(Set)].last, "constant"
+check "discord stays handled after reload", ($LOAD_PATH.unshift(GEMS_TMP); r = require("discord"); $LOAD_PATH.delete(GEMS_TMP); r), false
 exit($fail ? 1 : 0)

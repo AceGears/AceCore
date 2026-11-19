@@ -130,6 +130,17 @@ script = <<~'RUBY'
       "#{e.class}: #{e.message}"
     end
     mark.call("rubygems", gems)
+    # Like Pokémon Rejuvenation's Scripts/DiscordRichPresence.rb: `require 'discord'` finds the game's gems/discord.so,
+    # a PC library that cannot be loaded on Android. The game must go on with Discord in its not-connected state.
+    disc = begin
+      $LOAD_PATH.push(File.expand_path("gems"))
+      r = require "discord"
+      "ok #{r} #{Discord.connect(1).inspect} #{Discord.connected?.inspect} #{Discord.update.inspect} " \
+        "#{Discord.update_activity({ :details => "Overworld" }).inspect}"
+    rescue Exception => e
+      "#{e.class}: #{e.message}"
+    end
+    mark.call("discord", disc)
     # Encodings Ruby uses for file names (must be UTF-8 on Android, whose file systems store UTF-8 names).
     mark.call("encodings", "fs=#{Encoding.find('filesystem')} locale=#{Encoding.find('locale')} lp=#{$LOAD_PATH.size}")
     mark.call("test_started", "1")
@@ -210,4 +221,7 @@ lib = RbConfig::CONFIG["rubylibdir"]
 FileUtils.mkdir_p(File.join(out, "stdlib"))
 FileUtils.cp_r([File.join(lib, "rubygems.rb"), File.join(lib, "rubygems")], File.join(out, "stdlib"))
 %w[monitor.rb bundled_gems.rb].each { |f| FileUtils.cp(File.join(lib, f), File.join(out, "stdlib")) if File.file?(File.join(lib, f)) }
+# gems/discord.so: stands in for a game's PC-only Discord extension (not a library this device can load).
+FileUtils.mkdir_p(File.join(out, "gems"))
+File.binwrite(File.join(out, "gems", "discord.so"), "MZ" + "\0" * 62 + "not an Android library")
 puts "Test game written to #{out}"

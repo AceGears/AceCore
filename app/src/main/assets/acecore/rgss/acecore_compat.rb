@@ -28,6 +28,99 @@ if defined?(AceCoreCompat::RUBY_LIB) && AceCoreCompat::RUBY_LIB && File.file?(Fi
   $LOAD_PATH.push(AceCoreCompat::RUBY_LIB) unless $LOAD_PATH.include?(AceCoreCompat::RUBY_LIB)
 end
 
+# Discord Rich Presence. Some games ship a native Ruby extension, "discord" (github.com/rainefall/ruby_discord_sdk, a
+# wrapper around Discord's Game SDK), and load it at start-up: Pokémon Rejuvenation's Scripts/DiscordRichPresence.rb
+# begins with `require 'discord'`. The game's file (gems/discord.so, .dll or .bundle) is a Windows/Linux/macOS library
+# and Discord's SDK does not exist for Android, so it can never load here, and the game stopped with a LoadError.
+#
+# What a game sees on a PC where Discord isn't running is well defined in that extension's source (discord.c: it
+# creates the SDK with DiscordCreateFlags_NoRequireDiscord and guards every call with its connected flag): connect
+# returns false, connected? is false, update and disconnect return nil, and update_activity, clear_activity,
+# add_event_callback and send_request_reply return false. That is also the truth on this device, so when the game's own
+# discord library is present but cannot be loaded, AceArcade provides a Discord module in exactly that not-connected
+# state. Nothing is sent anywhere and nothing claims to be connected. A `discord` that is simply missing (no library in
+# the game's folders) still raises the normal LoadError, and methods the real extension doesn't have are not invented.
+module AceCoreCompat
+  module DiscordUnavailable
+    NATIVE = %w[.so .dll .bundle .dylib].freeze unless const_defined?(:NATIVE)
+    FEATURES = %w[discord discord.so].freeze unless const_defined?(:FEATURES)
+    @installed ||= false
+    class << self
+      attr_reader :installed
+
+      # The game's own discord library on the load path (a PC binary), or nil.
+      def game_library
+        $LOAD_PATH.each do |dir|
+          NATIVE.each do |ext|
+            f = File.join(dir.to_s, "discord#{ext}")
+            return f if File.file?(f)
+          end
+        end
+        nil
+      end
+
+      def install(lib, error)
+        @installed = true
+        Object.const_set(:Discord, build) unless Object.const_defined?(:Discord)
+        ($stderr.puts("AceArcade: Discord Rich Presence is not available on Android. The game's #{File.basename(lib)} is a " \
+          "PC library and could not be loaded (#{error.message.to_s[0, 120]}); the game runs as on a PC where Discord " \
+          "isn't running (Discord.connect returns false).") rescue nil)
+      end
+
+      def build
+        Module.new do
+          const_set(:ACEARCADE_NOT_AVAILABLE, true)
+          # Values of EDiscordActivityJoinRequestReply in Discord's Game SDK header.
+          const_set(:ActivityJoinRequestReply, Module.new { const_set(:NO, 0); const_set(:YES, 1); const_set(:IGNORE, 2) })
+          const_set(:User, Class.new do
+            attr_accessor :id, :username, :discriminator, :avatar, :bot
+            def initialize(id, username, discriminator, avatar, bot)
+              @id = id; @username = username; @discriminator = discriminator; @avatar = avatar; @bot = bot
+            end
+          end)
+          class << self
+            def connect(*_application_id) = false
+            def connected? = false
+            def disconnect = nil
+            def update = nil
+            def update_activity(_activity) = false
+            def clear_activity = false
+            def send_request_reply(_id, _response) = false
+            def add_event_callback(_event, _callback) = false
+          end
+        end
+      end
+    end
+  end
+end
+
+module Kernel
+  # Once only: aliasing again (this file loaded twice) would make the wrapper call itself.
+  unless private_method_defined?(:acecore_require_before_discord)
+    alias_method :acecore_require_before_discord, :require
+    private :acecore_require_before_discord
+  end
+
+  def require(feature)
+    acecore_require_before_discord(feature)
+  rescue LoadError => e
+    d = AceCoreCompat::DiscordUnavailable
+    handled = feature.is_a?(String) && d::FEATURES.include?(feature)
+    return false if handled && d.installed # already handled, like a feature that is already loaded
+    lib = handled && !Object.const_defined?(:Discord) ? d.game_library : nil # a game's own Discord is not ours to replace
+    unless lib
+      # Any other failed require is the game's (or Ruby's) error: keep this wrapper out of its backtrace, so crash
+      # reports go on naming the script that asked for the file.
+      here = "#{__FILE__}:"
+      e.set_backtrace(e.backtrace.reject { |l| l.start_with?(here) && l.include?("`require'") }) if e.backtrace
+      raise
+    end
+    d.install(lib, e)
+    true
+  end
+  private :require
+end
+
 # String byte access that game scripts can't change. Ruby-1.8-era games often patch String for compatibility, e.g.
 # redefining String#getbyte in terms of [] (the engine log of Pokémon Z and Xenoverse showed AceArcade's own byte reads
 # coming back as one-character Strings that way).
