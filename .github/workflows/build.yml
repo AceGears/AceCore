@@ -279,8 +279,11 @@ jobs:
           # the Android target.
           mapfile -t RBCS < <(find port/app/jni -name rbconfig.rb -exec grep -l 'CONFIG\["arch"\] = "aarch64-linux-android' {} + 2>/dev/null)
           echo "rbconfig.rb candidates: ${RBCS[*]:-none}"
-          [ ${#RBCS[@]} -eq 1 ] || { echo "::error title=rbconfig.rb::expected exactly one Android rbconfig.rb in the Ruby build, found ${#RBCS[@]}"; exit 1; }
+          # A full engine build leaves two: Ruby's generated file and its installed copy. Copies must be byte-identical;
+          # anything else means two different Ruby builds, and the build stops rather than pick one.
+          [ ${#RBCS[@]} -ge 1 ] || { echo "::error title=rbconfig.rb::no Android rbconfig.rb in the Ruby build"; exit 1; }
           RBC=${RBCS[0]}
+          for f in "${RBCS[@]}"; do cmp -s "$RBC" "$f" || { echo "::error title=rbconfig.rb::$f differs from $RBC"; exit 1; }; done
           grep -q 'CONFIG\["ruby_version"\] = "3.1.0"' "$RBC" || { echo "::error title=rbconfig.rb::$RBC is not for Ruby 3.1.0"; exit 1; }
           mkdir -p natives/ruby && cp "$RBC" natives/ruby/rbconfig.rb
           grep -m3 -E 'RUBY_VERSION|CONFIG\["(arch|ruby_version)"\]' natives/ruby/rbconfig.rb || true
