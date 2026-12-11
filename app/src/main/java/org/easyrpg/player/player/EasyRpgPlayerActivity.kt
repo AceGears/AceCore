@@ -10,6 +10,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.RelativeLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -201,6 +203,10 @@ class EasyRpgPlayerActivity : SDLActivity(), LifecycleOwner, SavedStateRegistryO
                     Column(
                         Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth().padding(24.dp)
                             .background(PanelBg, RoundedCornerShape(22.dp)).border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                            // Scrolls when the screen is too short for every row (landscape phones): "Exit to library"
+                            // used to be cut off with no way to reach it.
+                            .clip(RoundedCornerShape(22.dp))
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState())
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {

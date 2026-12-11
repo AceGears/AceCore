@@ -18,6 +18,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,10 +184,16 @@ internal fun CategoryDock(tabs: List<DockTab>, selectedKey: Any, style: Category
                 Row(Modifier.offset(x = pad, y = RISE).height(BAR_HEIGHT).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                     tabs.forEachIndexed { i, tab ->
                         val selected = i == index
+                        // The press/focus highlight is drawn by a rounded layer behind the tab (it was a square block
+                        // the size of the slot). The tab itself is not clipped: icons and badges rise above the bar.
+                        val touch = remember { MutableInteractionSource() }
+                        Box(Modifier.width(slot).height(BAR_HEIGHT)) {
+                        Box(Modifier.matchParentSize().padding(horizontal = 4.dp, vertical = 6.dp).clip(RoundedCornerShape(50)).indication(touch, LocalIndication.current))
                         Column(
-                            Modifier.width(slot).height(BAR_HEIGHT)
+                            Modifier.fillMaxSize()
                                 .semantics { this.selected = selected }
                                 .combinedClickable(
+                                    interactionSource = touch, indication = null,
                                     role = Role.Tab, onClick = tab.onClick,
                                     onLongClickLabel = tab.onLongClick?.let { "Category options" },
                                     onLongClick = tab.onLongClick?.let { lc -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } },
@@ -213,6 +225,7 @@ internal fun CategoryDock(tabs: List<DockTab>, selectedKey: Any, style: Category
                                 Modifier.padding(bottom = 3.dp).size(4.dp)
                                     .background(if (selected) selColor else Color.Transparent, CircleShape),
                             )
+                        }
                         }
                     }
                 }
