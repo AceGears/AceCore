@@ -60,6 +60,7 @@ ENVS["essentials_v20"] = <<~'RUBY'
       def is_key_item?; @pocket == 8; end
       def self.add(*a) DATA[a[0]] = new(*a) end
       def self.exists?(id) DATA.key?(id) end
+      def self.icon_filename(id) id == :MASTERBALL ? raise("no icon") : "Graphics/Items/#{id}" end
       def self.get(id) DATA.fetch(id) end
       def self.each(&b) DATA.values.each(&b) end
     end
@@ -243,6 +244,8 @@ SCENARIOS["essentials_v20"] = <<~'RUBY'
   cmd(DIR, "7\titems")
   items = File.read(File.join(DIR, "items"), encoding: "UTF-8").lines.map { |l| l.chomp.split("\t") }
   check("item list includes balls flag", items.find { |i| i[0] == "POKEBALL" }[3] == "1")
+  check("item list has the game's own icon path", items.find { |i| i[0] == "POKEBALL" }[4] == "Graphics/Items/POKEBALL")
+  check("an item whose icon lookup fails is still listed, without an icon", items.find { |i| i[0] == "MASTERBALL" }.then { |i| i && i[4].to_s == "" })
   $bag.items.clear; $bag.items[:POTION] = 3
   r = cmd(DIR, "8\titems_all\t10")
   check("add all items: every regular item, existing quantity kept and added to", $bag.items[:POTION] == 13 && $bag.items[:MASTERBALL] == 10 && $bag.items[:POKEBALL] == 10)

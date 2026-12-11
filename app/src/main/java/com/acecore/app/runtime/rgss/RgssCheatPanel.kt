@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -288,7 +289,7 @@ fun RgssCheatPanel(spec: RgssLaunchSpec, appContext: Context, accent: Color, onC
         }
     }
     pending?.let { pd ->
-        PendingDialog(pd, channel, accent, onDismiss = { pending = null }, onNext = { pending = it }) { cmd -> pending = null; apply(*cmd) }
+        PendingDialog(pd, channel, accent, File(spec.gamePath), onDismiss = { pending = null }, onNext = { pending = it }) { cmd -> pending = null; apply(*cmd) }
     }
 }
 
@@ -366,8 +367,44 @@ private fun Overlay(onClose: () -> Unit, content: @Composable () -> Unit) {
     }
 }
 
+/** Decoded game icons, by file path (item icons are small: 48 x 48 in Essentials). */
+private val iconCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(256)
+
+/**
+ * The image file for [path], a path inside the game folder without an extension, as Essentials names its graphics.
+ * Null when it isn't a plain file in the folder (e.g. the game's graphics are packed in an encrypted archive) or the
+ * path leaves the game folder.
+ */
+internal fun gameIconFile(gameDir: File, path: String): File? {
+    if (path.isBlank()) return null
+    val root = runCatching { gameDir.canonicalFile }.getOrNull() ?: return null
+    val base = path.replace('\\', '/').trimStart('/')
+    for (ext in listOf("", ".png", ".PNG", ".gif", ".jpg", ".bmp")) {
+        val f = runCatching { File(root, base + ext).canonicalFile }.getOrNull() ?: continue
+        if (f.isFile && f.path.startsWith(root.path + File.separator)) return f
+    }
+    return null
+}
+
+/** A game graphic at 28dp, drawn sharp (pixel art); an empty space of the same size when there is no file. */
 @Composable
-private fun PendingDialog(pd: Pending, channel: CheatChannel, accent: Color, onDismiss: () -> Unit, onNext: (Pending) -> Unit = {}, onApply: (Array<String>) -> Unit) {
+private fun GameIcon(gameDir: File, path: String) {
+    val bmp by androidx.compose.runtime.produceState(iconCache.get(path), gameDir, path) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            gameIconFile(gameDir, path)?.let { f ->
+                runCatching { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull()?.also { iconCache.put(path, it) }
+            }
+        }
+    }
+    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        bmp?.let {
+            androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+        }
+    }
+}
+
+@Composable
+private fun PendingDialog(pd: Pending, channel: CheatChannel, accent: Color, gameDir: File, onDismiss: () -> Unit, onNext: (Pending) -> Unit = {}, onApply: (Array<String>) -> Unit) {
     when (pd) {
         is Pending.Confirm -> Overlay(onDismiss) {
             Text(pd.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -416,10 +453,12 @@ private fun PendingDialog(pd: Pending, channel: CheatChannel, accent: Color, onD
                         else -> {
                             val shown = rows!!.filter { query.isBlank() || it.getOrNull(1)?.contains(query, true) == true || it[0].contains(query, true) }.take(300)
                             LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                // Item lists: the game's own icon beside each name (column 4 is the icon path the game
+                                // reported). Every row keeps the icon's space so the names line up.
+                                val icons = pd.listFile == "items" && shown.any { !it.getOrNull(4).isNullOrBlank() }
                                 items(shown, key = { it[0] }) { row ->
-                                    Text(
-                                        row.getOrNull(1) ?: row[0], color = Color.White,
-                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                                             val nx = pd.next
                                             when {
                                                 nx != null -> onNext(nx(row))
@@ -427,7 +466,11 @@ private fun PendingDialog(pd: Pending, channel: CheatChannel, accent: Color, onD
                                                 else -> onApply(pd.command(row[0], 1))
                                             }
                                         }.padding(10.dp),
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (icons) { GameIcon(gameDir, row.getOrNull(4).orEmpty()); Spacer(Modifier.width(10.dp)) }
+                                        Text(row.getOrNull(1) ?: row[0], color = Color.White)
+                                    }
                                 }
                             }
                         }

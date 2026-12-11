@@ -589,13 +589,26 @@ module AceCore
         item.to_s
       end
 
+      # The item's icon as the game itself finds it: a path inside the game folder without an extension
+      # (e.g. "Graphics/Items/REPEL", or "Graphics/Icons/item001" in older Essentials). Uses the game's own lookup
+      # (GameData::Item.icon_filename in v19+, pbItemIconFile before); "" when the game has neither or it fails, so
+      # the list just shows no icon. Only read, never drawn or changed here.
+      def item_icon(item)
+        f = if new_api? && ::GameData::Item.respond_to?(:icon_filename) then ::GameData::Item.icon_filename(item)
+            elsif defined?(pbItemIconFile) then pbItemIconFile(item)
+            end
+        f.is_a?(String) ? AceCore.clean(f) : ""
+      rescue StandardError
+        ""
+      end
+
       def list_items
         need("items")
         lines = []
         if new_api?
           ::GameData::Item.each do |it|
             ball = it.respond_to?(:is_poke_ball?) && it.is_poke_ball? ? 1 : 0
-            lines << [it.id, AceCore.clean(it.name), it.pocket, ball].join("\t")
+            lines << [it.id, AceCore.clean(it.name), it.pocket, ball, item_icon(it.id)].join("\t")
           end
         elsif defined?(::PBItems)
           ::PBItems.constants.each do |c|
@@ -605,7 +618,7 @@ module AceCore
             next if name.nil? || name.empty?
             pocket = defined?(pbGetPocket) ? pbGetPocket(id) : 0
             ball = defined?(pbIsPokeBall?) && pbIsPokeBall?(id) ? 1 : 0
-            lines << [c, AceCore.clean(name), pocket, ball].join("\t")
+            lines << [c, AceCore.clean(name), pocket, ball, item_icon(id)].join("\t")
           end
         end
         AceCore.write("items", lines.join("\n") + "\n")
